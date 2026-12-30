@@ -1,0 +1,355 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "User Public Profile",
+      "description": "Non-PII metadata for VaultFlow operators.",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "staff"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "User Private Profile",
+      "description": "Isolated PII record accessible only to the owning user or administrators.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "updatedAt"]
+    },
+    "RoleMembership": {
+      "title": "Role Membership Marker",
+      "description": "Admin-managed role marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "assignedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "staff"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["assignedBy", "role", "createdAt"]
+    },
+    "Location": {
+      "title": "Storage Location",
+      "description": "Physical storage counter wing managed by VaultFlow.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "venueType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "peakMode": {
+          "type": "boolean"
+        },
+        "overdueHours": {
+          "type": "number"
+        },
+        "totalCapacity": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "name", "venueType", "peakMode", "overdueHours", "totalCapacity", "updatedAt"]
+    },
+    "Locker": {
+      "title": "Locker Bay",
+      "description": "Individual luggage locker bay inventory and occupancy state.",
+      "type": "object",
+      "properties": {
+        "locationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lockerNumber": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "size": {
+          "type": "string",
+          "enum": ["Small", "Medium", "Large"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "occupied", "maintenance"]
+        },
+        "currentBookingCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["locationId", "lockerNumber", "size", "status", "currentBookingCode", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Luggage Booking Metadata",
+      "description": "Cloud-synced luggage custody record containing masked mobile metadata only (no raw phone numbers or images).",
+      "type": "object",
+      "properties": {
+        "bookingCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "locationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lockerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lockerNumber": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "lockerSize": {
+          "type": "string",
+          "enum": ["Small", "Medium", "Large"]
+        },
+        "visitorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "mobileMasked": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "luggageCategory": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "luggageDescription": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300
+        },
+        "isValuable": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "overdue", "retrieved"]
+        },
+        "faceVerified": {
+          "type": "boolean"
+        },
+        "otpVerified": {
+          "type": "boolean"
+        },
+        "manualFaceCheck": {
+          "type": "boolean"
+        },
+        "releaseMode": {
+          "type": "string",
+          "enum": ["pending", "dual_ai", "rush_otp_visual"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bookingCode",
+        "ownerId",
+        "locationId",
+        "lockerId",
+        "lockerNumber",
+        "lockerSize",
+        "visitorName",
+        "mobileMasked",
+        "luggageCategory",
+        "luggageDescription",
+        "isValuable",
+        "status",
+        "faceVerified",
+        "otpVerified",
+        "manualFaceCheck",
+        "releaseMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SystemSetting": {
+      "title": "System Setting",
+      "description": "Global VaultFlow operational policy setting (including Rush Mode and Peak Mode).",
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["value", "updatedBy", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "Immutable Audit Log Entry",
+      "description": "Append-only security event ledger.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["admin", "staff"]
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "entityType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "entityId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "details": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warning", "critical"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "actorRole", "action", "entityType", "entityId", "details", "severity", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Non-PII operator profile metadata."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Isolated PII record containing operator email address."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/RoleMembership" },
+      "description": "Admin role membership markers managed only by admins."
+    },
+    "/staff/{userId}": {
+      "schema": { "$ref": "#/entities/RoleMembership" },
+      "description": "Staff role membership markers managed only by admins."
+    },
+    "/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/Location" },
+      "description": "Storage counter locations."
+    },
+    "/lockers/{lockerId}": {
+      "schema": { "$ref": "#/entities/Locker" },
+      "description": "Locker bay inventory and status."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Cloud-synced luggage booking records with masked mobile numbers only."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSetting" },
+      "description": "Operational settings including Rush Mode and Peak Mode."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only security audit ledger."
+    }
+  }
+}

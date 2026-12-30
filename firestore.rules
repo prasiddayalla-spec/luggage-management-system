@@ -1,0 +1,362 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- GLOBAL HARDENED PRIMITIVES ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen && val.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'prasiddayalla@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOperator() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.uid))
+      );
+    }
+
+    // ---------- VALIDATION BLUEPRINTS (NO existing() / diff() INSIDE) ----------
+    function isValidUserPublic(data) {
+      return data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && data.role in ['admin', 'staff']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPublicCreate(data) {
+      return data.keys().hasAll(['displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'role', 'createdAt', 'updatedAt'])
+        && isValidUserPublic(data);
+    }
+
+    function isValidUserPrivate(data) {
+      return data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateCreate(data) {
+      return data.keys().hasAll(['email', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'updatedAt'])
+        && isValidUserPrivate(data);
+    }
+
+    function isValidRoleMembership(data, expectedRole) {
+      return data.assignedBy is string && isValidId(data.assignedBy)
+        && data.role == expectedRole
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoleMembershipCreate(data, expectedRole) {
+      return data.keys().hasAll(['assignedBy', 'role', 'createdAt'])
+        && data.keys().hasOnly(['assignedBy', 'role', 'createdAt'])
+        && isValidRoleMembership(data, expectedRole);
+    }
+
+    function isValidLocation(data) {
+      return isValidCode(data.code, 2, 16)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.venueType is string && data.venueType.size() >= 2 && data.venueType.size() <= 60
+        && data.peakMode is bool
+        && data.overdueHours is number && data.overdueHours >= 1 && data.overdueHours <= 168
+        && data.totalCapacity is number && data.totalCapacity >= 0 && data.totalCapacity <= 10000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocationCreate(data) {
+      return data.keys().hasAll(['code', 'name', 'venueType', 'peakMode', 'overdueHours', 'totalCapacity', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'name', 'venueType', 'peakMode', 'overdueHours', 'totalCapacity', 'updatedAt'])
+        && isValidLocation(data);
+    }
+
+    function isValidLocker(data) {
+      return isValidId(data.locationId)
+        && isValidCode(data.lockerNumber, 2, 24)
+        && data.size in ['Small', 'Medium', 'Large']
+        && data.status in ['available', 'occupied', 'maintenance']
+        && data.currentBookingCode is string && data.currentBookingCode.size() <= 32
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLockerCreate(data) {
+      return data.keys().hasAll(['locationId', 'lockerNumber', 'size', 'status', 'currentBookingCode', 'updatedAt'])
+        && data.keys().hasOnly(['locationId', 'lockerNumber', 'size', 'status', 'currentBookingCode', 'updatedAt'])
+        && isValidLocker(data);
+    }
+
+    function isValidBooking(data) {
+      return isValidCode(data.bookingCode, 4, 32)
+        && isValidId(data.ownerId)
+        && isValidId(data.locationId)
+        && isValidId(data.lockerId)
+        && data.lockerNumber is string && data.lockerNumber.size() >= 2 && data.lockerNumber.size() <= 24
+        && data.lockerSize in ['Small', 'Medium', 'Large']
+        && data.visitorName is string && data.visitorName.size() >= 2 && data.visitorName.size() <= 100
+        && data.mobileMasked is string && data.mobileMasked.size() >= 4 && data.mobileMasked.size() <= 24
+        && data.luggageCategory is string && data.luggageCategory.size() >= 2 && data.luggageCategory.size() <= 40
+        && data.luggageDescription is string && data.luggageDescription.size() >= 2 && data.luggageDescription.size() <= 300
+        && data.isValuable is bool
+        && data.status in ['active', 'overdue', 'retrieved']
+        && data.faceVerified is bool
+        && data.otpVerified is bool
+        && data.manualFaceCheck is bool
+        && data.releaseMode in ['pending', 'dual_ai', 'rush_otp_visual']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        // Security invariant: Electronics / Valuables are always marked valuable
+        && (!(data.luggageCategory in ['Electronics', 'Valuables']) || data.isValuable == true)
+        // Security invariant: Valuable items can never be released via rush visual override
+        && (data.status != 'retrieved' || (
+          data.otpVerified == true && (
+            (data.faceVerified == true && data.releaseMode == 'dual_ai') ||
+            (data.isValuable == false && data.manualFaceCheck == true && data.releaseMode == 'rush_otp_visual')
+          )
+        ));
+    }
+
+    function isValidBookingCreate(data) {
+      return data.keys().hasAll([
+          'bookingCode', 'ownerId', 'locationId', 'lockerId', 'lockerNumber', 'lockerSize',
+          'visitorName', 'mobileMasked', 'luggageCategory', 'luggageDescription', 'isValuable',
+          'status', 'faceVerified', 'otpVerified', 'manualFaceCheck', 'releaseMode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingCode', 'ownerId', 'locationId', 'lockerId', 'lockerNumber', 'lockerSize',
+          'visitorName', 'mobileMasked', 'luggageCategory', 'luggageDescription', 'isValuable',
+          'status', 'faceVerified', 'otpVerified', 'manualFaceCheck', 'releaseMode', 'createdAt', 'updatedAt'
+        ])
+        && isValidBooking(data);
+    }
+
+    function isValidSetting(data) {
+      return data.value is string && data.value.size() >= 1 && data.value.size() <= 120
+        && data.updatedBy is string && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSettingCreate(data) {
+      return data.keys().hasAll(['value', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['value', 'updatedBy', 'updatedAt'])
+        && isValidSetting(data);
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && isValidId(data.actorUid)
+        && data.actorRole in ['admin', 'staff']
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 40
+        && data.entityId is string && data.entityId.size() <= 64
+        && data.details is string && data.details.size() >= 2 && data.details.size() <= 400
+        && data.severity in ['info', 'warning', 'critical']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLogCreate(data) {
+      return data.keys().hasAll(['actorUid', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'severity', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorRole', 'action', 'entityType', 'entityId', 'details', 'severity', 'createdAt'])
+        && isValidAuditLog(data);
+    }
+
+    // ---------- USERS (SPLIT PUBLIC / PRIVATE PII ISOLATION) ----------
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.role in ['admin', 'staff'];
+      allow create: if isVerified() && isValidId(userId) && isValidUserPublicCreate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().role == 'staff') ||
+          isAdmin()
+        );
+      allow update: if isVerified() && isValidId(userId) && isValidUserPublic(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          isAdmin()
+        );
+      allow delete: if isVerified() && isValidId(userId) && isAdmin();
+
+      // Isolated PII subcollection (email only readable/writable by owner or admin)
+      match /private/{docId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin()) && resource.data.email is string;
+        allow create: if isVerified() && isValidId(userId) && isValidId(docId)
+          && isValidUserPrivateCreate(incoming())
+          && incoming().updatedAt == request.time
+          && (isOwner(userId) || isAdmin());
+        allow update: if isVerified() && isValidId(userId) && isValidId(docId)
+          && isValidUserPrivate(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+          && (isOwner(userId) || isAdmin());
+        allow delete: if isVerified() && isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    // ---------- ROLE MEMBERSHIP MARKERS (ADMIN ONLY, NO SELF-ESCALATION) ----------
+    match /admins/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.role == 'admin';
+      allow create: if isVerified() && isValidId(userId) && isValidRoleMembershipCreate(incoming(), 'admin')
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(userId) && isAdmin();
+    }
+
+    match /staff/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.role == 'staff';
+      allow create: if isVerified() && isValidId(userId) && isValidRoleMembershipCreate(incoming(), 'staff')
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(userId) && isAdmin();
+    }
+
+    // ---------- LOCATIONS ----------
+    match /locations/{locationId} {
+      allow get: if isVerified() && isValidId(locationId) && isOperator();
+      allow list: if isOperator() && resource.data.code is string;
+      allow create: if isVerified() && isValidId(locationId) && isValidLocationCreate(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified() && isValidId(locationId) && isValidLocation(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'venueType', 'peakMode', 'overdueHours', 'totalCapacity', 'updatedAt'])
+        && isAdmin();
+      allow delete: if isVerified() && isValidId(locationId) && isAdmin();
+    }
+
+    // ---------- LOCKERS ----------
+    match /lockers/{lockerId} {
+      allow get: if isVerified() && isValidId(lockerId) && isOperator();
+      allow list: if isOperator() && resource.data.status in ['available', 'occupied', 'maintenance'];
+      allow create: if isVerified() && isValidId(lockerId) && isValidLockerCreate(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && exists(/databases/$(database)/documents/locations/$(incoming().locationId));
+      allow update: if isVerified() && isValidId(lockerId) && isValidLocker(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().locationId == existing().locationId
+        && incoming().lockerNumber == existing().lockerNumber
+        && (
+          isAdmin() ||
+          (isOperator() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentBookingCode', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(lockerId) && isAdmin();
+    }
+
+    // ---------- BOOKINGS (CUSTODY LEDGER WITH TERMINAL LOCK + RUSH GUARD) ----------
+    match /bookings/{bookingId} {
+      allow get: if isVerified() && isValidId(bookingId) && isOperator();
+      allow list: if isOperator() && resource.data.status in ['active', 'overdue', 'retrieved'];
+      allow create: if isVerified() && isValidId(bookingId) && isValidBookingCreate(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().faceVerified == false
+        && incoming().otpVerified == false
+        && incoming().manualFaceCheck == false
+        && incoming().releaseMode == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isOperator()
+        && exists(/databases/$(database)/documents/locations/$(incoming().locationId))
+        && exists(/databases/$(database)/documents/lockers/$(incoming().lockerId));
+      allow update: if isVerified() && isValidId(bookingId) && isValidBooking(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().bookingCode == existing().bookingCode
+        && incoming().locationId == existing().locationId
+        && incoming().lockerId == existing().lockerId
+        && incoming().isValuable == existing().isValuable
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOperator() &&
+            existing().status != 'retrieved' && (
+              // Action: verification gate progress
+              incoming().diff(existing()).affectedKeys().hasOnly(['faceVerified', 'otpVerified', 'updatedAt']) ||
+              // Action: mark active booking overdue
+              (existing().status == 'active' && incoming().status == 'overdue'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+              // Action: release booking (isValidBooking blocks Rush override on valuable items)
+              (existing().status in ['active', 'overdue'] && incoming().status == 'retrieved'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'manualFaceCheck', 'releaseMode', 'updatedAt']))
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------- SYSTEM SETTINGS (ADMIN WRITE ONLY) ----------
+    match /settings/{settingId} {
+      allow get: if isVerified() && isValidId(settingId) && isOperator();
+      allow list: if isOperator() && resource.data.updatedAt is timestamp;
+      allow create: if isVerified() && isValidId(settingId) && isValidSettingCreate(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerified() && isValidId(settingId) && isValidSetting(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['value', 'updatedBy', 'updatedAt'])
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    // ---------- AUDIT LOGS (STRICTLY APPEND-ONLY, ADMIN READ ONLY) ----------
+    match /auditLogs/{logId} {
+      allow get: if isVerified() && isValidId(logId) && isAdmin();
+      allow list: if isAdmin() && resource.data.action is string;
+      allow create: if isVerified() && isValidId(logId) && isValidAuditLogCreate(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (isAdmin() && incoming().actorRole == 'admin') ||
+          (!isAdmin() && isOperator() && incoming().actorRole == 'staff')
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

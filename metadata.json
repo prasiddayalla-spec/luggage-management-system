@@ -1,0 +1,6 @@
+{
+  "name": "VaultFlow",
+  "description": "Smart Luggage Management System with automated locker allocation, biometric face verification, liveness detection, mobile OTP verification, and role-based operations.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
